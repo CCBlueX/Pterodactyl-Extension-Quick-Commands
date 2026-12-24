@@ -7,9 +7,24 @@ import ButtonDialog from './ButtonDialog';
 import QuickChip from './QuickChip';
 import SortableList from './SortableList';
 import { useSpotBelowConsoleInput } from '../lib/consoleInput';
+import { buttonWaitSummary, formatDuration, formatRunToast, inspectLine } from '../lib/steps';
 
 // More buttons than this get a search box.
 const SEARCH_FROM = 9;
+
+function buttonTitle(button: QuickButton, offline: boolean): string {
+    if (offline) {
+        return 'Start the server to send commands.';
+    }
+
+    const { commandCount, waitSeconds } = buttonWaitSummary(button.commands);
+
+    if (waitSeconds > 0) {
+        return `${button.commands.join('\n')}\n(${commandCount === 1 ? '1 command' : `${commandCount} commands`} over ${formatDuration(waitSeconds)})`;
+    }
+
+    return button.commands.join('\n');
+}
 
 /** The button row below the console input, or above the console when there is no input. */
 export default function ConsoleButtons({ data: server }: { data: SdkServer }) {
@@ -32,7 +47,7 @@ export default function ConsoleButtons({ data: server }: { data: SdkServer }) {
 
     const running = useMutation({
         mutationFn: ({ button, values }: { button: QuickButton; values: Record<string, string> }) => runButton(id, button.id, values),
-        onSuccess: ({ sent }, { button }) => (setAsking(null), toast.success(`${button.label}: sent ${sent === 1 ? 'the command' : `${sent} commands`}.`)),
+        onSuccess: (result, { button }) => (setAsking(null), toast.success(formatRunToast(button.label, result))),
         onError,
     });
     const saving = useMutation({ mutationFn: ({ input, buttonId }: { input: ButtonInput; buttonId?: number }) => saveButton(id, input, buttonId), onSuccess: (result) => (update(result), setEditing(null)), onError });
@@ -97,7 +112,7 @@ export default function ConsoleButtons({ data: server }: { data: SdkServer }) {
                 />
             )}
             {shown.map((button) => (
-                <QuickChip key={button.id} button={button} disabled={running.isPending || offline} onClick={() => click(button)} title={offline ? 'Start the server to send commands.' : button.commands.join('\n')} />
+                <QuickChip key={button.id} button={button} disabled={running.isPending || offline} onClick={() => click(button)} title={buttonTitle(button, offline)} />
             ))}
             {query && shown.length === 0 && <span className='qcmd:text-xs qcmd:text-muted-foreground'>No match.</span>}
             {offline && buttons.data.buttons.length > 0 && <span className='qcmd:text-xs qcmd:text-muted-foreground'>Server offline</span>}
@@ -125,9 +140,26 @@ export default function ConsoleButtons({ data: server }: { data: SdkServer }) {
                         ))}
                         <div>
                             <p className='qcmd:mb-1 qcmd:text-xs qcmd:uppercase qcmd:text-muted-foreground'>Sends</p>
-                            <pre className='qcmd:whitespace-pre-wrap qcmd:break-all qcmd:rounded-sm qcmd:bg-terminal qcmd:p-3 qcmd:font-mono qcmd:text-xs qcmd:text-terminal-foreground'>
-                                {asking.commands.map((command) => command.replace(/\{([a-z][a-z0-9_]*)\}/gi, (match, name: string) => values[name] || match)).join('\n')}
-                            </pre>
+                            <div className='qcmd:grid qcmd:gap-0.5 qcmd:whitespace-pre-wrap qcmd:break-all qcmd:rounded-sm qcmd:bg-terminal qcmd:p-3 qcmd:font-mono qcmd:text-xs qcmd:text-terminal-foreground'>
+                                {asking.commands.map((command, index) => {
+                                    const check = inspectLine(command);
+
+                                    if (check.kind === 'wait') {
+                                        return (
+                                            <div key={index} className='qcmd:inline-flex qcmd:items-center qcmd:gap-1 qcmd:text-muted-foreground'>
+                                                <NamedIcon name='clock' size={12} aria-hidden />
+                                                <span>wait {formatDuration(check.seconds)}</span>
+                                            </div>
+                                        );
+                                    }
+
+                                    return (
+                                        <div key={index}>
+                                            {command.replace(/\{([a-z][a-z0-9_]*)\}/gi, (match, name: string) => values[name] || match)}
+                                        </div>
+                                    );
+                                })}
+                            </div>
                         </div>
                     </form>
                     <Dialog.Footer>

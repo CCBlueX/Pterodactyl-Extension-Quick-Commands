@@ -6,18 +6,25 @@ import ConsoleButtons from './ConsoleButtons';
 
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), getButtons: vi.fn(), deleteButton: vi.fn(), orderButtons: vi.fn(), runButton: vi.fn().mockResolvedValue({ sent: 1 }) }));
 const state = vi.hoisted(() => ({ current: 'running' }));
-vi.mock('@pterodactyl/sdk', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@pterodactyl/sdk')>()),
-    useServerResources: () => ({ data: state.current }),
-    useServerWebsocketEvent: () => {},
-}));
+const toastSuccess = vi.hoisted(() => vi.fn());
+vi.mock('@pterodactyl/sdk', async (importOriginal) => {
+    const original = await importOriginal<typeof import('@pterodactyl/sdk')>();
+
+    return {
+        ...original,
+        toast: Object.assign(original.toast, { success: toastSuccess }),
+        useServerResources: () => ({ data: state.current }),
+        useServerWebsocketEvent: () => {},
+    };
+});
 
 const button = (id: number, label: string, commands: string[], placeholders: string[] = [], global = true): api.QuickButton => ({ id, label, color: 'grey', icon: null, commands, placeholders, confirm: false, sort: 0, eggs: null, global });
 
 afterEach(() => {
     cleanup();
     state.current = 'running';
-    vi.mocked(api.runButton).mockClear();
+    vi.mocked(api.runButton).mockReset().mockResolvedValue({ sent: 1 });
+    toastSuccess.mockClear();
 });
 
 test('sends plain buttons at once and asks for placeholder values first', async () => {
@@ -125,5 +132,35 @@ test('shows the load error with a retry', async () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/^Quick commands could not load/);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('button', { name: 'Save' })).toBeTruthy();
+    host.dispose();
+});
+
+test('shows wait duration in tooltips and queued summary in toast for delayed sequences', async () => {
+    vi.mocked(api.runButton).mockResolvedValueOnce({ sent: 1, queued: 1, wait: 30 }).mockResolvedValueOnce({ sent: 0, queued: 1, wait: 15 });
+    const { server, host } = mount([
+        button(1, 'Restart', ['/say restart in 30 sec', 'wait 30 sec', '/restart']),
+        button(2, 'Delayed say', ['wait 15s', 'say hello']),
+    ]);
+
+    const restart = await screen.findByRole('button', { name: 'Restart' });
+    expect(restart.getAttribute('title')).toBe('/say restart in 30 sec\nwait 30 sec\n/restart\n(2 commands over 30s)');
+
+    fireEvent.click(restart);
+    await waitFor(() => expect(api.runButton).toHaveBeenCalledWith(server.attributes.identifier, 1, {}));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Restart: sent 1 command. 1 more queued over 30s.'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delayed say' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Delayed say: queued 1 command in 15s.'));
+    host.dispose();
+});
+
+test('formats wait steps in the placeholder prompt without interpolating waits', async () => {
+    const { host } = mount([button(1, 'Countdown', ['/say {reason} in 30 sec', 'wait 30 sec', '/restart'], ['reason'])]);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Countdown' }));
+    fireEvent.change(screen.getByLabelText('reason'), { target: { value: 'Update' } });
+    expect(screen.getByText('/say Update in 30 sec')).toBeTruthy();
+    expect(screen.getByText('wait 30s')).toBeTruthy();
+    expect(screen.getByText('/restart')).toBeTruthy();
     host.dispose();
 });

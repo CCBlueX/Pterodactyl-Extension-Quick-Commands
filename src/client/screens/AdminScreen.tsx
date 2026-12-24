@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Dialog, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, NamedIcon, PageContentBlock, ServerError, Spinner, Table, httpErrorToHuman, toast } from '@pterodactyl/sdk';
+import { Badge, Button, Dialog, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, NamedIcon, PageContentBlock, ServerError, Spinner, Table, httpErrorToHuman, toast } from '@pterodactyl/sdk';
 import { deleteAdminButton, getAdminButtons, keys, orderAdminButtons, saveAdminButton, type AdminButtons, type ButtonInput, type QuickButton } from '../api';
 import ButtonDialog from '../components/ButtonDialog';
 import QuickChip from '../components/QuickChip';
 import SortableList from '../components/SortableList';
+import { buttonWaitSummary, formatDuration, inspectLine } from '../lib/steps';
 import { useWide } from '../lib/useWide';
 
 const Detail = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -82,7 +83,25 @@ export default function AdminScreen() {
                     emptyState={null}
                     columns={[
                         { id: 'label', label: 'Button', cell: preview },
-                        { id: 'commands', label: 'Commands', cell: (button) => <span className='qcmd:font-mono qcmd:text-xs'>{button.commands.join(' · ')}</span> },
+                        {
+                            id: 'commands',
+                            label: 'Commands',
+                            cell: (button) => {
+                                const { waitSeconds } = buttonWaitSummary(button.commands);
+
+                                return (
+                                    <span className='qcmd:inline-flex qcmd:flex-wrap qcmd:items-center qcmd:gap-2'>
+                                        <span className='qcmd:font-mono qcmd:text-xs'>{button.commands.join(' · ')}</span>
+                                        {waitSeconds > 0 && (
+                                            <Badge tone='neutral' size='sm' variant='soft' className='qcmd:inline-flex qcmd:items-center qcmd:gap-1'>
+                                                <NamedIcon name='clock' size={12} aria-hidden />
+                                                {formatDuration(waitSeconds)}
+                                            </Badge>
+                                        )}
+                                    </span>
+                                );
+                            },
+                        },
                         { id: 'eggs', label: 'Shown on', cell: shownOn },
                         { id: 'confirm', label: 'Asks first', cell: asksFirst },
                         { id: 'actions', label: '', cell: (button) => actions(button, 'qcmd:justify-end') },
@@ -97,11 +116,19 @@ export default function AdminScreen() {
                                 {actions(button)}
                             </div>
                             <ul className='qcmd:grid qcmd:gap-1'>
-                                {button.commands.map((command, index) => (
-                                    <li key={index} className='qcmd:break-words qcmd:rounded-sm qcmd:bg-sunken qcmd:px-2 qcmd:py-1 qcmd:font-mono qcmd:text-xs qcmd:text-foreground'>
-                                        {command}
-                                    </li>
-                                ))}
+                                {button.commands.map((command, index) => {
+                                    const check = inspectLine(command);
+
+                                    return (
+                                        <li
+                                            key={index}
+                                            className={`qcmd:break-words qcmd:rounded-sm qcmd:bg-sunken qcmd:px-2 qcmd:py-1 qcmd:font-mono qcmd:text-xs ${check.kind === 'wait' ? 'qcmd:inline-flex qcmd:items-center qcmd:gap-1.5 qcmd:text-muted-foreground' : 'qcmd:text-foreground'}`}
+                                        >
+                                            {check.kind === 'wait' && <NamedIcon name='clock' size={12} aria-hidden />}
+                                            <span>{command}</span>
+                                        </li>
+                                    );
+                                })}
                             </ul>
                             <dl className='qcmd:grid qcmd:grid-cols-2 qcmd:gap-3'>
                                 <Detail label='Shown on'>{shownOn(button)}</Detail>

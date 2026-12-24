@@ -9,10 +9,17 @@ export interface QuickButton {
     icon: string | null;
     commands: string[];
     placeholders: string[];
+    wait?: number;
     confirm: boolean;
     sort: number;
     eggs: number[] | null;
     global: boolean;
+}
+
+export interface RunResult {
+    sent: number;
+    queued?: number;
+    wait?: number;
 }
 
 export interface ButtonInput {
@@ -47,7 +54,7 @@ export const saveButton = async (id: string, input: ButtonInput, buttonId?: numb
     (buttonId ? await http.put<ServerButtons>(`${server(id)}/buttons/${buttonId}`, input) : await http.post<ServerButtons>(`${server(id)}/buttons`, input)).data;
 export const deleteButton = async (id: string, buttonId: number) => (await http.delete<ServerButtons>(`${server(id)}/buttons/${buttonId}`)).data;
 export const orderButtons = async (id: string, ids: number[]) => (await http.put<ServerButtons>(`${server(id)}/buttons/order`, { ids })).data;
-export const runButton = async (id: string, buttonId: number, values: Record<string, string>) => (await http.post<{ sent: number }>(`${server(id)}/buttons/${buttonId}/run`, { values })).data;
+export const runButton = async (id: string, buttonId: number, values: Record<string, string>) => (await http.post<RunResult>(`${server(id)}/buttons/${buttonId}/run`, { values })).data;
 
 export const getAdminButtons = async () => (await http.get<AdminButtons>(admin)).data;
 export const saveAdminButton = async (input: ButtonInput, buttonId?: number) =>

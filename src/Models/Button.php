@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Pterodactyl\Models\Server;
 use QuickCommands\Support\Order;
+use QuickCommands\Support\Steps;
 use QuickCommands\Support\Template;
 
 /**
@@ -85,6 +86,7 @@ final class Button extends Model
             'icon' => $this->icon,
             'commands' => $this->commands,
             'placeholders' => Template::placeholders($this->commands),
+            'wait' => Steps::effectiveWaitFromLines($this->commands),
             'confirm' => $this->confirm,
             'sort' => $this->sort,
             'eggs' => $this->eggs,

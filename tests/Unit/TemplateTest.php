@@ -26,4 +26,15 @@ final class TemplateTest extends TestCase
 
         Template::fill(['kick {player}'], ['player' => '  ']);
     }
+
+    public function test_wait_lines_are_skipped_by_placeholders_and_fill(): void
+    {
+        $lines = ['/say {reason} in 30 sec', 'wait 30 sec', 'wait {ignored}', '/restart'];
+
+        $this->assertSame(['reason'], Template::placeholders($lines));
+        $this->assertSame(
+            ['/say Maintenance in 30 sec', 'wait 30 sec', 'wait {ignored}', '/restart'],
+            Template::fill($lines, ['reason' => 'Maintenance']),
+        );
+    }
 }

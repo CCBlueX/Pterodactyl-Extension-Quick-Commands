@@ -10,9 +10,11 @@ use InvalidArgumentException;
 use Pterodactyl\Exceptions\Http\Connection\DaemonConnectionException;
 use Pterodactyl\Models\Server;
 use QuickCommands\Http\ButtonInput;
+use QuickCommands\Jobs\RunSequence;
 use QuickCommands\Models\Button;
 use QuickCommands\Panel\Panel;
-use QuickCommands\Support\Template;
+use QuickCommands\Support\Steps;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 final class ServerController
 {
@@ -73,20 +75,30 @@ final class ServerController
         $values = $request->validate(['values' => ['array'], 'values.*' => ['nullable', 'string', 'max:200']])['values'] ?? [];
 
         try {
-            $commands = Template::fill($button->commands, array_map(strval(...), $values));
+            $steps = Steps::fill(Steps::parse($button->commands), array_map(strval(...), $values));
         } catch (InvalidArgumentException $exception) {
             abort(422, $exception->getMessage());
         }
 
         try {
-            foreach ($commands as $command) {
-                $this->panel->send($server, $command);
+            $result = Steps::run(
+                $steps,
+                fn (string $command) => $this->panel->send($server, $command),
+                static fn (array $remaining, int $delay) => RunSequence::dispatch($server->id, $remaining, $request->user()?->id)->delay(now()->addSeconds($delay)),
+            );
+        } catch (DaemonConnectionException|HttpException $exception) {
+            if ($exception instanceof HttpException && $exception->getStatusCode() !== 502) {
+                throw $exception;
             }
-        } catch (DaemonConnectionException) {
+
             abort(409, 'The server has to be running to receive commands.');
         }
 
-        return new JsonResponse(['sent' => count($commands)]);
+        if ($result['queued'] === 0) {
+            return new JsonResponse(['sent' => $result['sent']]);
+        }
+
+        return new JsonResponse($result);
     }
 
     private function authorize(Request $request, Server $server, string $permission): void
